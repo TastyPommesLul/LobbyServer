@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "${id}",
+  "version": "${version}",
+  "name": "${name}",
+  "description": "",
+  "authors": ["TastyPommesLul"],
+  "contact": {},
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [ "dev.tastypommeslul.modcheck.ModCheck" ],
+    "client": [ "dev.tastypommeslul.modcheck.client.ModCheckClient" ]
+  },
+  
+  "depends": {
+    "minecraft": "${minecraft}"
+  }
+}

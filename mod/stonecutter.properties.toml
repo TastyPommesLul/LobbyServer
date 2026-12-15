@@ -1,0 +1,10 @@
+mod.name = "ModCheck"
+mod.archives_base_name = "modcheck"
+mod.id = "modcheck"
+mod.group = "dev.tastypommeslul"
+mod.version = "1.0"
+
+deps.fabric_loader = "0.20.1"
+
+["26.3"]
+mod.mc_dep = ">=26.3"
