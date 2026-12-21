@@ -58,7 +58,7 @@ tasks {
         description = "Builds all subprojects and copies their libs to main /build"
         group = "build"
         from(modJar.map { it.archiveFile })
-        into(rootProject.layout.buildDirectory.file("libs/{${prop("mod.version")}}"))
+        into(rootProject.layout.buildDirectory.file("libs/${prop("mod.version")}"))
         dependsOn("build")
     }
     
@@ -75,7 +75,7 @@ tasks {
         if (this == modJar.get()) {
             archiveFileName.set(
                 "${base.archivesName.get()}-" +
-                        "{${prop("mod.version")}}+" +
+                        "${prop("mod.version")}+" +
                         "mc${sc.current.version}.jar"
             )
         }

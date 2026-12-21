@@ -7,6 +7,7 @@ import net.minestom.server.command.builder.suggestion.SuggestionEntry;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Player;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -24,6 +25,7 @@ public class NpcCommand extends Command {
         addSubcommand(new CreateSubCommand());
         addSubcommand(new RemoveSubCommand());
         addSubcommand(new AddModSubCommand());
+        addSubcommand(new SetSpawnSubCommand());
     }
 
     public static class CreateSubCommand extends Command {
@@ -100,12 +102,38 @@ public class NpcCommand extends Command {
                 if (first.isPresent()) {
                     int idx = Lobby.npcConfig.serverNpcs().indexOf(first.get());
                     NpcConfig.ServerNpc npc = Lobby.npcConfig.serverNpcs().get(idx);
-                    Lobby.npcConfig.serverNpcs().set(idx, new NpcConfig.ServerNpc(npc.name(), npc.position(), npc.serverName(), List.of(new NpcConfig.Mod(id, name, url.isBlank() ? null : url))));
+                    List<NpcConfig.Mod> mods = new ArrayList<>(npc.mods());
+                    mods.removeIf(m -> m.id().equalsIgnoreCase(id));
+                    mods.add(new NpcConfig.Mod(id, name, url.isBlank() ? null : url));
+                    Lobby.npcConfig.serverNpcs().set(idx, new NpcConfig.ServerNpc(npc.name(), npc.position(), npc.serverName(), mods));
                     Lobby.save();
                 } else {
                     sender.sendMessage(Lobby.mm().deserialize("Couldn't modify mod list of server <server>, because it doesnt exist", Placeholder.unparsed("server", serverName)));
                 }
             }, serverNameArg, idArg, nameArg, urlArg);
+        }
+    }
+
+    public static class SetSpawnSubCommand extends Command {
+        public SetSpawnSubCommand() {
+            super("setspawn");
+
+            var posArg = ArgumentType.RelativeVec3("pos");
+            var yawArg = ArgumentType.Float("yaw")
+                    .setDefaultValue(sender -> sender instanceof Player p ? p.getPosition().yaw() : 0f);
+            var pitchArg = ArgumentType.Float("pitch")
+                    .setDefaultValue(sender -> sender instanceof Player p ? p.getPosition().pitch() : 0f);
+
+            addSyntax((sender, context) -> {
+                Pos raw = context.get(posArg).fromSender(sender)
+                        .asPos(context.get(yawArg), context.get(pitchArg));
+                Pos pos = new Pos(Math.floor(raw.x()) + 0.5, raw.y(),
+                        Math.floor(raw.z()) + 0.5, raw.yaw(), raw.pitch());
+
+                Lobby.setSpawn(pos);
+                sender.sendMessage(Lobby.mm().deserialize("<green>Spawn set to <pos>.",
+                        Placeholder.unparsed("pos", pos.blockX() + ", " + pos.blockY() + ", " + pos.blockZ())));
+            }, posArg, yawArg, pitchArg);
         }
     }
 }

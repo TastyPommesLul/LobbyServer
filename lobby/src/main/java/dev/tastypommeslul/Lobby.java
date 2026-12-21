@@ -4,26 +4,34 @@ import com.google.gson.FieldNamingPolicy;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.minestom.server.Auth;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.EntityType;
 import net.minestom.server.entity.Player;
+import net.minestom.server.entity.PlayerHand;
 import net.minestom.server.entity.metadata.villager.VillagerMeta;
 import net.minestom.server.event.GlobalEventHandler;
 import net.minestom.server.event.player.AsyncPlayerConfigurationEvent;
 import net.minestom.server.event.player.PlayerEntityInteractEvent;
+import net.minestom.server.event.player.PlayerPluginMessageEvent;
 import net.minestom.server.event.player.PlayerSpawnEvent;
 import net.minestom.server.event.server.ServerListPingEvent;
 import net.minestom.server.instance.Instance;
+import net.minestom.server.instance.anvil.AnvilLoader;
 import net.minestom.server.instance.block.Block;
 import net.minestom.server.network.NetworkBuffer;
 import net.minestom.server.ping.Status;
 import net.minestom.server.tag.Tag;
+import net.minestom.server.timer.TaskSchedule;
+import net.minestom.server.world.DimensionType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -34,20 +42,37 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
-import java.util.Properties;
+import java.util.*;
 
 public class Lobby {
+    static {
+        System.setProperty("minestom.shutdown-on-signal", "false");
+    }
+
     public static final Logger LOGGER = LoggerFactory.getLogger("Lobby");
+
     private static final Path CONFIG_FILE = Paths.get("config", "servers.json");
     private static final Gson GSON = new GsonBuilder()
             .setPrettyPrinting()
             .setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
             .create();
+
     private static final MiniMessage mm = MiniMessage.miniMessage();
+
     public static Tag<Boolean> OP = Tag.Boolean("op");
     public static Tag<String> BACKEND = Tag.String("backend");
-    public static NpcConfig npcConfig = new NpcConfig(List.of(), List.of());
+    public static final Tag<Set<String>> MODS = Tag.Transient("mods");               // ids the mod reported
+    public static final Tag<Long> JOINED_AT = Tag.Transient("joined_at");
+
+    private static final long TIMEOUT_MS = 5_000;
+
+    public static NpcConfig npcConfig = new NpcConfig(List.of(), null, List.of());
+
+    public static Pos spawnPos;
+
+    public static final String CHANNEL = "modcheck:mods";
+    public static final String DOWNLOAD_URL = "https://github.com/TastyPommesLul/LobbyServer";
+
     static void main() {
         Instant start = Instant.now();
         Properties properties = new Properties();
@@ -72,12 +97,25 @@ public class Lobby {
         MinecraftServer.setBrandName("Tasty Lobby");
         load();
 
-        Instance instance = MinecraftServer.getInstanceManager().createInstanceContainer();
-        instance.setGenerator(unit -> {
-            unit.modifier().fillHeight(0, 1, Block.BEDROCK);
-            unit.modifier().fillHeight(1, 3, Block.DIRT);
-            unit.modifier().fillHeight(3, 4, Block.GRASS_BLOCK);
-        });
+        Instance instance;
+        File world = new File("world");
+        spawnPos = npcConfig.spawnPos();
+        if (world.exists() && world.isDirectory()) {
+            instance = MinecraftServer.getInstanceManager().createInstanceContainer(new AnvilLoader(world.toPath(), DimensionType.OVERWORLD.key()));
+            if (spawnPos == null) {
+                spawnPos = findSurfaceSpawn(instance);
+                LOGGER.warn("No spawn_pos configured, using computed spawn {}. Run /npc setspawn to pin one.", spawnPos);
+            }
+            LOGGER.info("Found world folder, using world");
+        } else {
+            instance = MinecraftServer.getInstanceManager().createInstanceContainer();
+            instance.setGenerator(unit -> {
+                unit.modifier().fillHeight(0, 1, Block.BEDROCK);
+                unit.modifier().fillHeight(1, 3, Block.DIRT);
+                unit.modifier().fillHeight(3, 4, Block.GRASS_BLOCK);
+            });
+            LOGGER.warn("Found no world to use, using default flat world.");
+        }
         GlobalEventHandler globalEventHandler = MinecraftServer.getGlobalEventHandler();
 
         MinecraftServer.getCommandManager().register(new NpcCommand());
@@ -87,13 +125,54 @@ public class Lobby {
         server.start("0.0.0.0", Integer.parseInt(properties.getProperty("port")));
         LOGGER.info("took {}ms to start", Duration.between(start, Instant.now()).toMillis());
         initNpcs(instance, globalEventHandler);
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            Component reason = MiniMessage.miniMessage().deserialize("<red>Lobby Server is restarting! <newline><green>Try rejoining in about 5 seconds!");
+            String reasonJson = GsonComponentSerializer.gson().serialize(reason);
+            for (Player player : new ArrayList<>(MinecraftServer.getConnectionManager().getOnlinePlayers())) {
+                player.sendPluginMessage("bungeecord:main", NetworkBuffer.makeArray(buf -> {
+                    buf.write(NetworkBuffer.STRING_IO_UTF8, "KickPlayerRaw");
+                    buf.write(NetworkBuffer.STRING_IO_UTF8, player.getUsername());
+                    buf.write(NetworkBuffer.STRING_IO_UTF8, reasonJson);
+                }));
+            }
+
+            try { Thread.sleep(100); } catch (InterruptedException _) {}
+
+            Lobby.save();
+            if (!MinecraftServer.isStopping()) MinecraftServer.stopCleanly();
+        }, "shutdown-cleanup"));
+    }
+
+    private static Pos findSurfaceSpawn(Instance instance) {
+        instance.loadChunk(0, 0).join();
+
+        DimensionType dim = MinecraftServer.getDimensionTypeRegistry().get(instance.getDimensionType());
+        if (dim == null) {
+            LOGGER.warn("Couldn't resolve the dimension type, using Y=64 fallback spawn.");
+            return new Pos(0.5, 64, 0.5);
+        }
+        for (int y = dim.maxY() - 1; y >= dim.minY(); y--) {
+            Block block = instance.getBlock(0, y, 0);
+            if (block.solid()) {
+                return new Pos(0.5, y + 1, 0.5);
+            }
+        }
+
+        LOGGER.warn("No solid block found at 0,0 - using Y=64 fallback spawn.");
+        return new Pos(0.5, 64, 0.5);
+    }
+
+    public static void setSpawn(Pos pos) {
+        spawnPos = pos;
+        npcConfig = new NpcConfig(npcConfig.ops(), pos, npcConfig.serverNpcs());
+        save();
     }
 
     public static void init(GlobalEventHandler globalEventHandler, Instance instance) {
         globalEventHandler.addListener(AsyncPlayerConfigurationEvent.class, event -> {
             event.setSpawningInstance(instance);
             Player player = event.getPlayer();
-            player.setRespawnPoint(new Pos(0.5, 4, 0.5));
+            player.setRespawnPoint(spawnPos);
             player.setTag(OP, npcConfig.ops().stream().anyMatch(e -> e.equalsIgnoreCase(player.getUsername())));
         });
 
@@ -103,7 +182,13 @@ public class Lobby {
                     .putInt(424242)
                     .array();
 
+            Player player = event.getPlayer();
+            player.setTag(JOINED_AT, System.currentTimeMillis());
+            player.sendPluginMessage(CHANNEL, NetworkBuffer.makeArray(NetworkBuffer.VAR_INT, 0));
 
+            MinecraftServer.getSchedulerManager().scheduleTask(() -> {
+                if (player.isOnline() && !player.hasTag(MODS)) player.sendMessage(Lobby::installPrompt);
+            }, TaskSchedule.millis(TIMEOUT_MS), TaskSchedule.stop());
 
             event.getPlayer().sendPluginMessage("xaeroworldmap:main", data);
             event.getPlayer().sendPluginMessage("xaerominimap:main", data);
@@ -114,7 +199,30 @@ public class Lobby {
                 .description(Component.text("You shouldn't be able to join through this!", NamedTextColor.RED, TextDecoration.BOLD))
                 .build()
         ));
+
+
+
+        globalEventHandler.addListener(PlayerPluginMessageEvent.class, event -> {
+            if (!event.getIdentifier().equals(CHANNEL)) return;
+            try {
+                Set<String> ids = getModsFromBytes(event.getMessage());
+                event.getPlayer().setTag(MODS, ids);
+                LOGGER.info("{} reported {} mods", event.getPlayer().getUsername(), ids.size());
+            } catch (IllegalArgumentException e) {
+                LOGGER.error("{}", e.getMessage());
+            }
+        });
     }
+
+    public static Set<String> getModsFromBytes(byte[] bytes) throws IllegalArgumentException {
+        NetworkBuffer buf = NetworkBuffer.wrap(bytes, 0, bytes.length);
+        int count = buf.read(NetworkBuffer.VAR_INT);
+        if (count < 0 || count > 2048) throw new IllegalArgumentException("Player has <0 or >2048 mods installed!");
+        Set<String> ids = new HashSet<>();
+        for (int i = 0; i < count; i++) ids.add(buf.read(NetworkBuffer.STRING));
+        return ids;
+    }
+
 
     @SuppressWarnings("deprecation")
     public static void initNpcs(Instance instance, GlobalEventHandler globalEventHandler) {
@@ -128,23 +236,53 @@ public class Lobby {
         }
 
         globalEventHandler.addListener(PlayerEntityInteractEvent.class, event -> {
+            if (event.getHand() != PlayerHand.MAIN) return;
             Entity target = event.getTarget();
             Player player = event.getPlayer();
+            if (!target.hasTag(BACKEND)) return;
 
-            if (target.hasTag(BACKEND)) {
-                player.sendPluginMessage("bungeecord:main", NetworkBuffer.makeArray(buf -> {
-                    buf.write(NetworkBuffer.STRING_IO_UTF8, "Connect");
-                    buf.write(NetworkBuffer.STRING_IO_UTF8, target.getTag(BACKEND));
-                }));
+            String backend = target.getTag(BACKEND);
+            List<NpcConfig.Mod> required = npcConfig.serverNpcs().stream()
+                    .filter(npc -> npc.serverName().equals(backend))
+                    .findFirst()
+                    .map(NpcConfig.ServerNpc::mods)
+                    .orElse(List.of());
+
+            Set<String> installed = player.getTag(MODS);
+
+            if (!required.isEmpty()) {
+                if (installed == null) {
+                    Long joined = player.getTag(JOINED_AT);
+                    boolean waiting = joined != null && System.currentTimeMillis() - joined < TIMEOUT_MS;
+                    player.sendMessage(waiting
+                            ? mm.deserialize("<yellow>Still checking your mods, try again in a moment.")
+                            : installPrompt());
+                    return;
+                }
+
+                List<NpcConfig.Mod> missing = required.stream()
+                        .filter(mod -> !installed.contains(mod.id()))
+                        .toList();
+                if (!missing.isEmpty()) {
+                    Component message = mm.deserialize("<gold><bold>You're missing required mods to join <server>:",
+                            Placeholder.unparsed("server", backend));
+                    for (NpcConfig.Mod mod : missing) {
+                        Component line = Component.text(mod.name(), NamedTextColor.YELLOW);
+                        if (mod.urlOrEmpty().isPresent()) {
+                            line = line.clickEvent(ClickEvent.openUrl(mod.url())).hoverEvent(Component.text(mod.url(), NamedTextColor.YELLOW));
+                        }
+                        message = message.appendNewline().append(Component.text("- ", NamedTextColor.GRAY)).append(line);
+                    }
+                    player.sendMessage(message);
+                    return;
+                }
             }
-        });
-    }
 
-    public static Gson gson() {
-        return GSON;
-    }
-    public static Path configFile() {
-        return CONFIG_FILE;
+            player.sendPluginMessage("bungeecord:main", NetworkBuffer.makeArray(buf -> {
+                buf.write(NetworkBuffer.STRING_IO_UTF8, "Connect");
+                buf.write(NetworkBuffer.STRING_IO_UTF8, backend);
+            }));
+        });
     }
     public static void load() {
         try {
@@ -173,5 +311,11 @@ public class Lobby {
 
     public static MiniMessage mm() {
         return mm;
+    }
+
+    public static Component installPrompt() {
+        return mm().deserialize("<yellow>Install the companion mod, so we can automatically check your mods against the servers. ")
+                .append(mm().deserialize("<green>[DOWNLOAD]")
+                        .clickEvent(ClickEvent.openUrl(DOWNLOAD_URL)));
     }
 }
