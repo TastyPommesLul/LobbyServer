@@ -12,6 +12,7 @@ import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.minestom.server.Auth;
 import net.minestom.server.MinecraftServer;
+import net.minestom.server.command.builder.Command;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.EntityType;
@@ -118,11 +119,18 @@ public class Lobby {
         }
         GlobalEventHandler globalEventHandler = MinecraftServer.getGlobalEventHandler();
 
+        Command stop = new Command("stop");
+        stop.setCondition((sender, _) -> sender == MinecraftServer.getCommandManager().getConsoleSender());
+        stop.setDefaultExecutor((_, _) -> new Thread(() -> System.exit(0)).start());
+        MinecraftServer.getCommandManager().register(stop);
+        MinecraftServer.getCommandManager().register(new LobbyCommands());
+
         MinecraftServer.getCommandManager().register(new NpcCommand());
         init(globalEventHandler, instance);
 
         LOGGER.info("Starting server on port {}", properties.getProperty("port"));
         server.start("0.0.0.0", Integer.parseInt(properties.getProperty("port")));
+        ConsoleReader.start();
         LOGGER.info("took {}ms to start", Duration.between(start, Instant.now()).toMillis());
         initNpcs(instance, globalEventHandler);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
