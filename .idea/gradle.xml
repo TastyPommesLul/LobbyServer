@@ -19,6 +19,8 @@
         <option name="modules">
           <set>
             <option value="$PROJECT_DIR$/mod" />
+            <option value="$PROJECT_DIR$/mod/versions/26.1" />
+            <option value="$PROJECT_DIR$/mod/versions/26.2" />
             <option value="$PROJECT_DIR$/mod/versions/26.3" />
           </set>
         </option>
