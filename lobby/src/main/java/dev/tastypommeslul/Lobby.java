@@ -49,7 +49,6 @@ public class Lobby {
     static {
         System.setProperty("minestom.shutdown-on-signal", "false");
     }
-
     public static final Logger LOGGER = LoggerFactory.getLogger("Lobby");
 
     private static final Path CONFIG_FILE = Paths.get("config", "servers.json");
