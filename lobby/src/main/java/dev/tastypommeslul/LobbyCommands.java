@@ -17,7 +17,7 @@ public class LobbyCommands extends Command {
         public OpCommand() {
             super("op");
 
-            setCondition((sender, _) -> sender.getTag(Lobby.OP) || sender == MinecraftServer.getCommandManager().getConsoleSender());
+            setCondition((sender, _) -> (sender.hasTag(Lobby.OP) && sender.getTag(Lobby.OP)) || sender == MinecraftServer.getCommandManager().getConsoleSender());
 
             var playerArg = ArgumentType.String("player")
                     .setSuggestionCallback((_, _, suggestion) ->

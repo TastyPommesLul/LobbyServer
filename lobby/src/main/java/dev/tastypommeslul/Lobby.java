@@ -115,6 +115,7 @@ public class Lobby {
                 unit.modifier().fillHeight(1, 3, Block.DIRT);
                 unit.modifier().fillHeight(3, 4, Block.GRASS_BLOCK);
             });
+            spawnPos = new Pos(0.5, 4, 0.5);
             LOGGER.warn("Found no world to use, using default flat world.");
         }
         GlobalEventHandler globalEventHandler = MinecraftServer.getGlobalEventHandler();
