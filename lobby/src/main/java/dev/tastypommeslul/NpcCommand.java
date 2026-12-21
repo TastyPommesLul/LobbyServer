@@ -54,7 +54,6 @@ public class NpcCommand extends Command {
                     sender.sendMessage(Lobby.mm().deserialize("<red><bold>A Server with the Name <name> has already been added!",
                             Placeholder.unparsed("name", name)));
                 }
-
                 Lobby.save();
             }, npcNameArg, serverNameArg, posArg, yawArg, pitchArg);
         }

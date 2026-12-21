@@ -61,7 +61,7 @@ public class Lobby {
 
     public static Tag<Boolean> OP = Tag.Boolean("op");
     public static Tag<String> BACKEND = Tag.String("backend");
-    public static final Tag<Set<String>> MODS = Tag.Transient("mods");               // ids the mod reported
+    public static final Tag<Set<String>> MODS = Tag.Transient("mods");
     public static final Tag<Long> JOINED_AT = Tag.Transient("joined_at");
 
     private static final long TIMEOUT_MS = 5_000;
@@ -207,8 +207,6 @@ public class Lobby {
                 .description(Component.text("You shouldn't be able to join through this!", NamedTextColor.RED, TextDecoration.BOLD))
                 .build()
         ));
-
-
 
         globalEventHandler.addListener(PlayerPluginMessageEvent.class, event -> {
             if (!event.getIdentifier().equals(CHANNEL)) return;
