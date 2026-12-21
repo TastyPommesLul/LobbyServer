@@ -31,7 +31,7 @@ public class LobbyCommands extends Command {
                     Lobby.npcConfig.ops().add(player.getUsername());
                     player.setTag(Lobby.OP, true);
                 }
-            });
+            }, playerArg);
 
         }
     }
