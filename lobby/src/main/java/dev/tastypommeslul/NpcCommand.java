@@ -46,7 +46,7 @@ public class NpcCommand extends Command {
                 Pos pos = context.get(posArg).fromSender(sender)
                         .asPos(context.get(yawArg), context.get(pitchArg));
                 final String serverName = context.get(serverNameArg);
-
+                Lobby.load();
                 if (Lobby.npcConfig.serverNpcs().stream().noneMatch(e -> e.name().equalsIgnoreCase(name))) {
                     Lobby.npcConfig.serverNpcs().add(new NpcConfig.ServerNpc(name, new Pos(Math.floor(pos.x()) + 0.5, pos.y(),
                             Math.floor(pos.z()) + 0.5, pos.yaw(), pos.pitch()), serverName, List.of()));
@@ -63,16 +63,17 @@ public class NpcCommand extends Command {
         public RemoveSubCommand() {
             super("remove");
 
-            var nameArg = ArgumentType.String("name");
+            var nameArg = ArgumentType.String("server_name");
 
             nameArg.setSuggestionCallback((_, _, suggestion) ->
-                    Lobby.npcConfig.serverNpcs().forEach(e -> suggestion.addEntry(new SuggestionEntry(e.name()))));
+                    Lobby.npcConfig.serverNpcs().forEach(e -> suggestion.addEntry(new SuggestionEntry(e.serverName()))));
 
             addSyntax((sender, context) -> {
                 final String name = context.get(nameArg);
 
-                final Optional<NpcConfig.ServerNpc> first = Lobby.npcConfig.serverNpcs().stream().filter(e -> e.name().equalsIgnoreCase(name)).findFirst();
+                final Optional<NpcConfig.ServerNpc> first = Lobby.npcConfig.serverNpcs().stream().filter(e -> e.serverName().equalsIgnoreCase(name)).findFirst();
                 first.ifPresentOrElse(e -> {
+                    Lobby.load();
                     Lobby.npcConfig.serverNpcs().remove(e);
                     Lobby.save();
                 }, () -> sender.sendMessage(Lobby.mm().deserialize("<red><bold>There is no Server with the Name <name>!", Placeholder.unparsed("name", name))));
@@ -104,6 +105,7 @@ public class NpcCommand extends Command {
                     List<NpcConfig.Mod> mods = new ArrayList<>(npc.mods());
                     mods.removeIf(m -> m.id().equalsIgnoreCase(id));
                     mods.add(new NpcConfig.Mod(id, name, url.isBlank() ? null : url));
+                    Lobby.load();
                     Lobby.npcConfig.serverNpcs().set(idx, new NpcConfig.ServerNpc(npc.name(), npc.position(), npc.serverName(), mods));
                     Lobby.save();
                 } else {

@@ -51,6 +51,7 @@ public class Lobby {
     private static final Path CONFIG_FILE = Paths.get("config", "servers.json");
     private static final Gson GSON = new GsonBuilder()
             .setPrettyPrinting()
+            .disableHtmlEscaping()
             .setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
             .create();
 
@@ -143,6 +144,7 @@ public class Lobby {
 
             try { Thread.sleep(100); } catch (InterruptedException _) {}
 
+            Lobby.load();
             Lobby.save();
             if (!MinecraftServer.isStopping()) MinecraftServer.stopCleanly();
         }, "shutdown-cleanup"));
@@ -169,6 +171,7 @@ public class Lobby {
 
     public static void setSpawn(Pos pos) {
         spawnPos = pos;
+        load();
         npcConfig = new NpcConfig(npcConfig.ops(), pos, npcConfig.serverNpcs());
         save();
     }
@@ -195,6 +198,8 @@ public class Lobby {
             MinecraftServer.getSchedulerManager().scheduleTask(() -> {
                 if (player.isOnline() && !player.hasTag(MODS)) player.sendMessage(Lobby::installPrompt);
             }, TaskSchedule.millis(TIMEOUT_MS), TaskSchedule.stop());
+            player.setAllowFlying(true);
+
 
             event.getPlayer().sendPluginMessage("xaeroworldmap:main", data);
             event.getPlayer().sendPluginMessage("xaerominimap:main", data);

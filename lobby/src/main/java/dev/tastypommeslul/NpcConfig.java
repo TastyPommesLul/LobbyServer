@@ -9,7 +9,10 @@ public record NpcConfig(List<String> ops, Pos spawnPos, List<ServerNpc> serverNp
     public record ServerNpc(String name, Pos position, String serverName, List<Mod> mods) {}
     public record Mod(String id, String name, String url) {
         public Optional<String> urlOrEmpty() {
-            return Optional.ofNullable(url.isBlank() ? null : url);
+            if (url == null || url.isEmpty()) {
+                return Optional.empty();
+            }
+            return Optional.of(url);
         }
     }
 }
