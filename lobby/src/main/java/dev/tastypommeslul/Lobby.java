@@ -14,10 +14,7 @@ import net.minestom.server.Auth;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.command.builder.Command;
 import net.minestom.server.coordinate.Pos;
-import net.minestom.server.entity.Entity;
-import net.minestom.server.entity.EntityType;
-import net.minestom.server.entity.Player;
-import net.minestom.server.entity.PlayerHand;
+import net.minestom.server.entity.*;
 import net.minestom.server.entity.metadata.villager.VillagerMeta;
 import net.minestom.server.event.GlobalEventHandler;
 import net.minestom.server.event.player.AsyncPlayerConfigurationEvent;
@@ -182,6 +179,7 @@ public class Lobby {
             Player player = event.getPlayer();
             player.setRespawnPoint(spawnPos);
             player.setTag(OP, npcConfig.ops().stream().anyMatch(e -> e.equalsIgnoreCase(player.getUsername())));
+            player.setGameMode(GameMode.ADVENTURE);
         });
 
         globalEventHandler.addListener(PlayerSpawnEvent.class, event -> {
